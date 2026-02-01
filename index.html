@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Valentine Surprise 💖</title>
 
   <!-- Bootstrap CSS -->
@@ -17,6 +17,8 @@
       overflow: hidden;
       margin: 0;
       padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
     }
 
     .card {
@@ -35,6 +37,7 @@
       margin-top: 25px;
       overflow: hidden;
       width: 100%;
+      user-select: none;
     }
 
     #yesBtn {
@@ -46,6 +49,7 @@
       border-radius: 50px;
       z-index: 2;
       cursor: pointer;
+      touch-action: manipulation;
     }
 
     #noBtn {
@@ -54,11 +58,11 @@
       font-size: 1.3rem;
       border-radius: 50px;
       z-index: 1;
-      cursor: not-allowed;
       user-select: none;
-      pointer-events: none;
-      opacity: 0.9;
-      transition: all 0.3s ease;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      border: none;
+      touch-action: none;
+      transform-origin: center;
     }
 
     .rose {
@@ -78,6 +82,7 @@
       font-size: 22px;
       animation: float 6s linear infinite;
       opacity: 0.9;
+      pointer-events: none;
     }
 
     @keyframes float {
@@ -107,6 +112,51 @@
         transform: translateY(0);
       }
     }
+
+    /* Fake click message */
+    .fake-message {
+      position: absolute;
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.9rem;
+      z-index: 1000;
+      pointer-events: none;
+      animation: messageFloat 1s ease-out forwards;
+      white-space: nowrap;
+    }
+
+    @keyframes messageFloat {
+      0% {
+        opacity: 0;
+        transform: translateY(0) scale(0.8);
+      }
+      20% {
+        opacity: 1;
+        transform: translateY(-10px) scale(1);
+      }
+      80% {
+        opacity: 1;
+        transform: translateY(-30px) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-50px) scale(0.8);
+      }
+    }
+
+    /* Mobile-specific button size */
+    @media (max-width: 768px) {
+      #noBtn {
+        padding: 12px 24px;
+        font-size: 1.1rem;
+      }
+      #yesBtn {
+        padding: 12px 24px;
+        font-size: 1.1rem;
+      }
+    }
   </style>
 </head>
 <body class="d-flex justify-content-center align-items-center">
@@ -116,7 +166,7 @@
   <div class="card text-center p-5" style="width: 90%; max-width: 520px;">
     <!-- Question text container -->
     <div id="questionText">
-      <h1 class="mb-2">Priyanka Mallick, will you be my Valentine… or should I keep asking? 😌❤️</h1>
+      <h1 class="mb-2">Priyanka, will you be my Valentine? 💖</h1>
       <p class="opacity-75">(No is not an option 😌)</p>
     </div>
 
@@ -136,58 +186,221 @@
   </div>
 
   <script>
+    // Device detection
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    const supportsVibration = 'vibrate' in navigator;
+    
+    // DOM Elements
     const noBtn = document.getElementById('noBtn');
     const yesBtn = document.getElementById('yesBtn');
     const btnArea = document.getElementById('btnArea');
     const surprise = document.getElementById('surprise');
     const heartsContainer = document.querySelector('.hearts');
     const questionText = document.getElementById('questionText');
-
+    
+    // State variables
     let cursorHistory = [];
     const historySize = 5;
     let lastMoveTime = 0;
-    const moveCooldown = 50; // ms
+    const moveCooldown = isMobile ? 100 : 50; // Slower on mobile
+    let lastVibrationTime = 0;
+    const vibrationCooldown = 500; // Don't vibrate too often
+    let isProcessingClick = false;
+    
+    // Fake click messages pool
+    const fakeMessages = [
+      "Nope! 🙅‍♂️",
+      "Too slow! 🐢",
+      "Not today! 😜",
+      "Missed me! 😎",
+      "Try again! 🔄",
+      "Almost! 😅",
+      "Nice try! 😏",
+      "Get faster! ⚡"
+    ];
 
     // Initialize button at random position
     const areaRect = btnArea.getBoundingClientRect();
     noBtn.style.left = Math.random() * (areaRect.width - 120) + 'px';
     noBtn.style.top = Math.random() * (areaRect.height - 60) + 'px';
+    
+    // Mobile-specific initialization
+    if (isMobile) {
+      // Make button smaller and faster on mobile
+      noBtn.style.fontSize = '1rem';
+      noBtn.style.padding = '10px 20px';
+      noBtn.style.transition = 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)';
+      
+      // Auto-move every 1.5 seconds on mobile
+      setInterval(() => {
+        moveNoButtonRandomly();
+      }, 1500);
+    }
 
-    // Disable pointer events on the button itself
-    noBtn.style.pointerEvents = 'none';
-
-    // Track ALL mouse movements on the entire page
-    document.addEventListener('mousemove', (e) => {
+    // ========== VIBRATION FUNCTION (SAFE) ==========
+    function safeVibrate(pattern = 50) {
       const now = Date.now();
-      if (now - lastMoveTime < moveCooldown) return;
-
-      // Add to cursor history for prediction
-      cursorHistory.push({
-        x: e.clientX,
-        y: e.clientY,
-        time: now
-      });
-
-      if (cursorHistory.length > historySize) {
-        cursorHistory.shift();
+      if (now - lastVibrationTime < vibrationCooldown) return;
+      
+      if (supportsVibration) {
+        try {
+          // Use short, subtle vibration
+          navigator.vibrate(pattern);
+          lastVibrationTime = now;
+        } catch (e) {
+          console.log("Vibration not supported in this context");
+        }
       }
+    }
 
-      // Check if cursor is even remotely close
+    // ========== FAKE CLICK RESPONSE ==========
+    function showFakeClickMessage(x, y) {
+      const message = document.createElement('div');
+      message.className = 'fake-message';
+      message.textContent = fakeMessages[Math.floor(Math.random() * fakeMessages.length)];
+      
+      // Position near the button
+      message.style.left = (x - 40) + 'px';
+      message.style.top = (y - 50) + 'px';
+      
+      document.body.appendChild(message);
+      
+      // Remove after animation
+      setTimeout(() => {
+        if (message.parentNode) {
+          message.parentNode.removeChild(message);
+        }
+      }, 1000);
+    }
+
+    // ========== MOVEMENT FUNCTIONS ==========
+    function moveNoButtonRandomly() {
+      const areaRect = btnArea.getBoundingClientRect();
       const btnRect = noBtn.getBoundingClientRect();
+      
+      // Calculate new position ensuring it's far from cursor/touch
+      const padding = 20;
+      const newX = padding + Math.random() * (areaRect.width - btnRect.width - padding * 2);
+      const newY = padding + Math.random() * (areaRect.height - btnRect.height - padding * 2);
+      
+      noBtn.style.left = newX + 'px';
+      noBtn.style.top = newY + 'px';
+      
+      // Add bounce effect
+      noBtn.style.transform = 'scale(0.95)';
+      setTimeout(() => {
+        noBtn.style.transform = 'scale(1)';
+      }, 150);
+    }
+
+    function emergencyTeleportAwayFrom(x, y) {
+      const areaRect = btnArea.getBoundingClientRect();
+      const btnRect = noBtn.getBoundingClientRect();
+      
+      // Calculate direction away from touch point
       const btnCenterX = btnRect.left + btnRect.width / 2;
       const btnCenterY = btnRect.top + btnRect.height / 2;
-      const distance = Math.hypot(e.clientX - btnCenterX, e.clientY - btnCenterY);
+      
+      const dx = btnCenterX - x;
+      const dy = btnCenterY - y;
+      const distance = Math.hypot(dx, dy) || 1;
+      
+      // Move in opposite direction (minimum 100px)
+      const moveDistance = Math.max(100, 150 + Math.random() * 100);
+      const moveX = (dx / distance) * moveDistance;
+      const moveY = (dy / distance) * moveDistance;
+      
+      let newX = (btnRect.left - areaRect.left) + moveX;
+      let newY = (btnRect.top - areaRect.top) + moveY;
+      
+      // Keep within bounds
+      newX = Math.max(10, Math.min(newX, areaRect.width - btnRect.width - 10));
+      newY = Math.max(10, Math.min(newY, areaRect.height - btnRect.height - 10));
+      
+      noBtn.style.left = newX + 'px';
+      noBtn.style.top = newY + 'px';
+      
+      // Visual feedback
+      noBtn.style.transform = 'scale(0.9)';
+      noBtn.style.boxShadow = '0 0 30px rgba(255, 0, 0, 0.7)';
+      noBtn.style.backgroundColor = '#343a40';
+      
+      setTimeout(() => {
+        noBtn.style.transform = 'scale(1)';
+        noBtn.style.boxShadow = '';
+      }, 300);
+      
+      // Vibration feedback
+      safeVibrate([30, 50, 30]);
+    }
 
-      // EXTREMELY sensitive - move if cursor is within 250px
-      if (distance < 250) {
-        predictAndEscape(e.clientX, e.clientY);
-        lastMoveTime = now;
+    // ========== DESKTOP MOUSE TRACKING ==========
+    if (!isMobile) {
+      document.addEventListener('mousemove', (e) => {
+        const now = Date.now();
+        if (now - lastMoveTime < moveCooldown) return;
+        
+        cursorHistory.push({
+          x: e.clientX,
+          y: e.clientY,
+          time: now
+        });
+        
+        if (cursorHistory.length > historySize) {
+          cursorHistory.shift();
+        }
+        
+        const btnRect = noBtn.getBoundingClientRect();
+        const btnCenterX = btnRect.left + btnRect.width / 2;
+        const btnCenterY = btnRect.top + btnRect.height / 2;
+        const distance = Math.hypot(e.clientX - btnCenterX, e.clientY - btnCenterY);
+        
+        if (distance < 250) {
+          emergencyTeleportAwayFrom(e.clientX, e.clientY);
+          lastMoveTime = now;
+        }
+      });
+    }
+
+    // ========== MOBILE TOUCH HANDLING ==========
+    let touchStartTime = 0;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    
+    // Prevent context menu on long press
+    document.addEventListener('contextmenu', (e) => {
+      if (e.target === noBtn || e.target === btnArea) {
+        e.preventDefault();
+        return false;
       }
     });
-
-    // Also track on touch for mobile
+    
+    // Track all touches on screen
+    document.addEventListener('touchstart', (e) => {
+      if (isProcessingClick) return;
+      
+      if (e.touches.length > 0) {
+        const touch = e.touches[0];
+        touchStartX = touch.clientX;
+        touchStartY = touch.clientY;
+        touchStartTime = Date.now();
+        
+        const btnRect = noBtn.getBoundingClientRect();
+        const distance = Math.hypot(
+          touch.clientX - (btnRect.left + btnRect.width / 2),
+          touch.clientY - (btnRect.top + btnRect.height / 2)
+        );
+        
+        // If touch is close to button, move it immediately
+        if (distance < 150) {
+          e.preventDefault();
+          emergencyTeleportAwayFrom(touch.clientX, touch.clientY);
+          showFakeClickMessage(touch.clientX, touch.clientY);
+        }
+      }
+    }, { passive: false });
+    
     document.addEventListener('touchmove', (e) => {
-      e.preventDefault();
       if (e.touches.length > 0) {
         const touch = e.touches[0];
         const btnRect = noBtn.getBoundingClientRect();
@@ -195,168 +408,103 @@
           touch.clientX - (btnRect.left + btnRect.width / 2),
           touch.clientY - (btnRect.top + btnRect.height / 2)
         );
-
-        if (distance < 250) {
-          predictAndEscape(touch.clientX, touch.clientY);
+        
+        if (distance < 200) {
+          emergencyTeleportAwayFrom(touch.clientX, touch.clientY);
         }
       }
-    }, { passive: false });
-
-    // Predict where cursor is heading and move AWAY from that direction
-    function predictAndEscape(currentX, currentY) {
-      if (cursorHistory.length < 3) return;
-
-      // Calculate cursor velocity and direction
-      const recentPoints = cursorHistory.slice(-3);
-      const dx = currentX - recentPoints[0].x;
-      const dy = currentY - recentPoints[0].y;
-      const dt = Date.now() - recentPoints[0].time;
-
-      const velocityX = dx / dt;
-      const velocityY = dy / dt;
-
-      // Predict future position (200ms ahead)
-      const predictionX = currentX + velocityX * 200;
-      const predictionY = currentY + velocityY * 200;
-
-      const btnRect = noBtn.getBoundingClientRect();
-      const btnCenterX = btnRect.left + btnRect.width / 2;
-      const btnCenterY = btnRect.top + btnRect.height / 2;
-
-      // Calculate direction from predicted position to button
-      const predictedToBtnX = btnCenterX - predictionX;
-      const predictedToBtnY = btnCenterY - predictionY;
-      const predictedDistance = Math.hypot(predictedToBtnX, predictedToBtnY);
-
-      // Calculate escape direction (perpendicular to approach)
-      const approachAngle = Math.atan2(dy, dx);
-      const escapeAngle = approachAngle + Math.PI / 2 + (Math.random() - 0.5) * Math.PI / 2;
-
-      // Calculate escape distance (further if cursor is moving fast)
-      const cursorSpeed = Math.hypot(velocityX, velocityY) * 1000;
-      const escapeDistance = 150 + Math.min(cursorSpeed * 10, 200);
-
-      // New position calculation
-      const areaRect = btnArea.getBoundingClientRect();
-      const yesRect = yesBtn.getBoundingClientRect();
-
-      let bestX, bestY;
-      let bestScore = -Infinity;
-
-      // Try multiple escape positions
-      for (let i = 0; i < 10; i++) {
-        // Vary the escape angle slightly
-        const angleVariation = escapeAngle + (Math.random() - 0.5) * Math.PI;
-        const moveX = Math.cos(angleVariation) * escapeDistance;
-        const moveY = Math.sin(angleVariation) * escapeDistance;
-
-        let newX = (btnRect.left - areaRect.left) + moveX;
-        let newY = (btnRect.top - areaRect.top) + moveY;
-
-        // Keep within bounds
-        newX = Math.max(10, Math.min(newX, areaRect.width - btnRect.width - 10));
-        newY = Math.max(10, Math.min(newY, areaRect.height - btnRect.height - 10));
-
-        // Calculate new center
-        const newCenterX = areaRect.left + newX + btnRect.width / 2;
-        const newCenterY = areaRect.top + newY + btnRect.height / 2;
-
-        // Score this position:
-        // 1. Distance from predicted cursor position (higher is better)
-        const distanceFromPredicted = Math.hypot(newCenterX - predictionX, newCenterY - predictionY);
-
-        // 2. Distance from Yes button (higher is better)
-        const yesCenterX = yesRect.left + yesRect.width / 2;
-        const yesCenterY = yesRect.top + yesRect.height / 2;
-        const distanceFromYes = Math.hypot(newCenterX - yesCenterX, newCenterY - yesCenterY);
-
-        // 3. Distance from current cursor position (higher is better)
-        const distanceFromCurrent = Math.hypot(newCenterX - currentX, newCenterY - currentY);
-
-        // Combined score
-        const score = distanceFromPredicted + distanceFromYes * 0.5 + distanceFromCurrent;
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestX = newX;
-          bestY = newY;
-        }
-      }
-
-      // Apply the best escape position
-      noBtn.style.left = bestX + 'px';
-      noBtn.style.top = bestY + 'px';
-
-      // Add visual feedback
-      noBtn.style.transform = 'scale(1.1)';
-      noBtn.style.boxShadow = '0 0 20px rgba(255, 0, 0, 0.5)';
-
-      setTimeout(() => {
-        noBtn.style.transform = 'scale(1)';
-        noBtn.style.boxShadow = '';
-      }, 300);
-    }
-
-    // Also move when cursor enters the general area
-    btnArea.addEventListener('mouseenter', () => {
-      // Preemptively move button to opposite corner
-      const areaRect = btnArea.getBoundingClientRect();
-      noBtn.style.left = Math.random() > 0.5 ? '10px' : (areaRect.width - 130) + 'px';
-      noBtn.style.top = Math.random() > 0.5 ? '10px' : (areaRect.height - 60) + 'px';
     });
-
-    // Periodically move randomly to prevent strategy
-    setInterval(() => {
-      const areaRect = btnArea.getBoundingClientRect();
-      const btnRect = noBtn.getBoundingClientRect();
-
-      // Small random movement every few seconds
-      const moveX = (Math.random() - 0.5) * 50;
-      const moveY = (Math.random() - 0.5) * 50;
-
-      let newX = (btnRect.left - areaRect.left) + moveX;
-      let newY = (btnRect.top - areaRect.top) + moveY;
-
-      newX = Math.max(10, Math.min(newX, areaRect.width - btnRect.width - 10));
-      newY = Math.max(10, Math.min(newY, areaRect.height - btnRect.height - 10));
-
-      noBtn.style.left = newX + 'px';
-      noBtn.style.top = newY + 'px';
-    }, 2000);
-
-    // Make button completely unclickable
-    noBtn.addEventListener('click', (e) => {
+    
+    // Handle the "No" button click attempt
+    noBtn.addEventListener('mousedown', (e) => {
+      if (isProcessingClick) return;
+      isProcessingClick = true;
+      
       e.preventDefault();
       e.stopPropagation();
-
-      // Emergency teleport if somehow clicked
-      const areaRect = btnArea.getBoundingClientRect();
-      noBtn.style.left = Math.random() * (areaRect.width - 120) + 'px';
-      noBtn.style.top = Math.random() * (areaRect.height - 60) + 'px';
-
+      
+      // Show fake click response
+      showFakeClickMessage(e.clientX, e.clientY);
+      
+      // Vibrate (if supported)
+      safeVibrate([50, 30, 50]);
+      
+      // Emergency teleport
+      emergencyTeleportAwayFrom(e.clientX, e.clientY);
+      
+      // Reset processing flag
+      setTimeout(() => {
+        isProcessingClick = false;
+      }, 300);
+      
       return false;
     });
+    
+    // Touch version for mobile
+    noBtn.addEventListener('touchstart', (e) => {
+      if (isProcessingClick) return;
+      isProcessingClick = true;
+      
+      e.preventDefault();
+      e.stopPropagation();
+      
+      if (e.touches.length > 0) {
+        const touch = e.touches[0];
+        
+        // Show fake click response
+        showFakeClickMessage(touch.clientX, touch.clientY);
+        
+        // Vibrate (if supported)
+        safeVibrate([50, 30, 50]);
+        
+        // Emergency teleport
+        emergencyTeleportAwayFrom(touch.clientX, touch.clientY);
+      }
+      
+      // Reset processing flag
+      setTimeout(() => {
+        isProcessingClick = false;
+      }, 300);
+      
+      return false;
+    }, { passive: false });
 
-    // Yes button functionality - UPDATED to remove question text
+    // ========== YES BUTTON FUNCTIONALITY ==========
     yesBtn.addEventListener('click', () => {
+      // Prevent multiple clicks
+      if (isProcessingClick) return;
+      isProcessingClick = true;
+      
       // Fade out the question text
       questionText.style.opacity = '0';
-
+      
       setTimeout(() => {
         // Hide the question text completely
         questionText.classList.add('d-none');
-
+        
         // Hide the buttons
         yesBtn.style.display = 'none';
         noBtn.style.display = 'none';
-
+        
         // Show the surprise content with animation
         surprise.classList.remove('d-none');
-
+        
         // Celebrate with hearts
         celebrate();
-      }, 500); // Wait for fade out animation
+        
+        // Final celebration vibration
+        if (supportsVibration) {
+          navigator.vibrate([100, 50, 100, 50, 200]);
+        }
+      }, 500);
     });
+    
+    // Touch support for Yes button
+    yesBtn.addEventListener('touchstart', (e) => {
+      if (isProcessingClick) return;
+      e.preventDefault();
+      yesBtn.click();
+    }, { passive: false });
 
     function celebrate() {
       // Create more hearts for celebration
@@ -365,19 +513,29 @@
         heart.innerHTML = '❤️';
         heart.style.left = Math.random() * 100 + 'vw';
         heart.style.animationDuration = (Math.random() * 3 + 3) + 's';
-        heart.style.fontSize = (Math.random() * 20 + 20) + 'px'; // Random size
-        heart.style.opacity = Math.random() * 0.5 + 0.5; // Random opacity
+        heart.style.fontSize = (Math.random() * 20 + 20) + 'px';
+        heart.style.opacity = Math.random() * 0.5 + 0.5;
         heartsContainer.appendChild(heart);
         setTimeout(() => heart.remove(), 6000);
       }
     }
-
+    
     // Initial random movement
     setTimeout(() => {
-      const areaRect = btnArea.getBoundingClientRect();
-      noBtn.style.left = Math.random() * (areaRect.width - 120) + 'px';
-      noBtn.style.top = Math.random() * (areaRect.height - 60) + 'px';
-    }, 500);
+      moveNoButtonRandomly();
+    }, 1000);
+    
+    // Safety cleanup on page unload
+    window.addEventListener('beforeunload', () => {
+      if (supportsVibration) {
+        navigator.vibrate(0); // Stop any ongoing vibration
+      }
+    });
+    
+    // Prevent accidental page zoom on mobile
+    document.addEventListener('gesturestart', (e) => {
+      e.preventDefault();
+    });
   </script>
 </body>
 </html>
